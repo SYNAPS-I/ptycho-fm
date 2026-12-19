@@ -32,6 +32,8 @@ if [[ ! -d "$BASE" ]]; then
     echo "ERROR: Base directory does not exist: $BASE"
     exit 1
 fi
+# Links resolve their targets from the destination, so anchor relative inputs.
+BASE="$(cd "$BASE" && pwd -P)"
 
 # Create destination directory
 mkdir -p "$DEST"

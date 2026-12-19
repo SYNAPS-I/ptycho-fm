@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Fixed paths per your assumptions
-# Do not add slash to the end of SRC if you want to copy the folder as is
-SRC="/fss/datasets/synaps-i/simulated_data_cleanedProbe"
-DEST_BASE="/mnt/localdisk/scratch"
-DEST="${DEST_BASE}/simulated_data_cleanedProbe"
+# Set SRC to the source dataset and DEST_BASE to node-local scratch space.
+SRC="${SRC:-}"
+DEST_BASE="${DEST_BASE:-}"
 
 WORKERS=6
 DRY_RUN=0
-NODELIST_FILE="/fss/projects/synaps-i/mingdu/ptycho-vit/workspace/node_list.txt"
+NODELIST_FILE="${NODELIST_FILE:-}"
 
 usage() {
   cat <<EOF
@@ -20,12 +18,11 @@ What it does:
   - Queries compute nodes via: mgmt nodes list --fields role=compute --format json
     (or reads from --nodelist FILE if provided)
   - Extracts hostnames (compute role + active/ready/running when available)
-  - Copies ${SRC} to ${DEST} on each node
+  - Copies the dataset directory in SRC into DEST_BASE on each node
   - Runs in parallel across nodes with --workers (default: ${WORKERS})
 
 Example:
-  $0 --workers 16
-  $0 --nodelist /path/to/nodes.txt
+  SRC=data/train DEST_BASE=staged-data $0 --workers 16 --nodelist workspace/nodes.txt
 EOF
 }
 
@@ -44,6 +41,11 @@ if ! [[ "${WORKERS}" =~ ^[0-9]+$ ]] || [[ "${WORKERS}" -lt 1 ]]; then
   exit 2
 fi
 
+: "${SRC:?Set SRC to the source dataset directory}"
+: "${DEST_BASE:?Set DEST_BASE to the destination directory on each node}"
+# Copy the directory itself, even when SRC is supplied with a trailing slash.
+SRC="${SRC%/}"
+DEST="${DEST_BASE%/}/${SRC##*/}"
 if [[ ! -d "${SRC}" ]]; then
   echo "ERROR: Source directory not found: ${SRC}"
   exit 1
@@ -119,6 +121,8 @@ echo
 
 stage_one() {
   local host="$1"
+  local dest_arg
+  printf -v dest_arg '%q' "$DEST_BASE"
 
   if [[ "${DRY_RUN}" -eq 1 ]]; then
     echo "[DRY] ssh ${host} mkdir -p '${DEST_BASE}'"
@@ -126,17 +130,17 @@ stage_one() {
     return 0
   fi
 
-  ssh "${host}" "mkdir -p '${DEST_BASE}'"
+  ssh "${host}" "bash -c 'mkdir -p -- \"\$1\"' _ $dest_arg"
   echo "---- ${host} ----"
-  # Copy the directory itself into DEST_BASE, yielding DEST_BASE/simulated_data
-  rsync -az --partial --info=stats2,progress2 "${SRC}" "${host}:${DEST_BASE}/"
+  # Copy the directory itself into DEST_BASE.
+  rsync -azs --partial --info=stats2,progress2 -- "${SRC}" "${host}:${DEST_BASE}/"
   echo "OK   ${host}"
 }
 
 export -f stage_one
 export SRC DEST_BASE DEST DRY_RUN
 
-echo "${HOSTS}" | xargs -n 1 -P "${WORKERS}" -I '{}' \
+printf '%s\n' "${HOSTS}" | xargs -P "${WORKERS}" -I '{}' \
   bash -c 'stage_one "$@"' _ '{}'
 
 echo

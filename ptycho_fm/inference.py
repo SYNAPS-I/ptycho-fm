@@ -1,4 +1,6 @@
+import argparse
 import os
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -6,28 +8,51 @@ from torch.utils.data import DataLoader
 
 from ptycho_fm.data import PtychographyDataset
 from ptycho_fm.model.model import PtychoFM
-from ptycho_fm.utils.config import load_config, resolve_run_name, run_directory
+from ptycho_fm.utils.config import load_config, run_directory
 
 
 def main() -> None:
     """Entry point for `ptycho-fm-infer` and `python -m ptycho_fm.inference`."""
-    config_path = '/global/cfs/cdirs/m5073/pecomyint/ptycho-vit/scratch/models/run1/config.yaml'
-    test_data_path = '/global/cfs/cdirs/m5073/synaps_data/simulated_data/n07581931_1001_dp.hdf5'
+    parser = argparse.ArgumentParser(description="Save per-pattern PtychoFM predictions.")
+    parser.add_argument("--config", default="config.yaml", help="Model YAML configuration")
+    parser.add_argument("--test-path", help="Paired HDF5 scan (defaults to data.test_path)")
+    parser.add_argument(
+        "--checkpoint", type=Path,
+        help="Model weights (defaults to the configured run's best_model.pth)",
+    )
+    parser.add_argument("--normalization-file", help="Override data.test_normalization")
+    parser.add_argument("--output-dir", type=Path, help="Destination (defaults to results/inference)")
+    args = parser.parse_args()
 
-    config = load_config(config_path).model_dump(exclude_unset=True)
-    run_name = resolve_run_name(config, generate=False)
+    config = load_config(args.config)
+    data = config.data.model_dump(exclude_unset=True)
+    test_data_path = args.test_path or data.get("test_path")
+    if not test_data_path:
+        parser.error("set --test-path or data.test_path in the YAML configuration")
+
+    checkpoint = args.checkpoint
+    default_output_dir = Path("results/inference")
+    if checkpoint is None:
+        try:
+            run_path = run_directory(config)
+        except (TypeError, ValueError) as error:
+            parser.error(f"set --checkpoint or configure a saved run: {error}")
+        checkpoint = run_path / "best_model.pth"
+        default_output_dir /= run_path.name
 
     # Create test dataset
+    normalization_path = args.normalization_file or data.get('test_normalization')
     test_dataset = PtychographyDataset(
-        test_data_path,
-        config['data']['scale'],
-        '/home/beams/AILEENLUO/ptycho_simulation_factory/test2probes_norm.pkl',
-        #config['data'].get('normalization_dict_path'),
-        apply_noise=config['data'].get('test_apply_noise', False),
-        cache_object=config['data'].get('cache_object', True),
-        cache_memory_budget_mb=config['data'].get('cache_memory_budget_mb', 512),
-        max_probe_modes=config['data'].get('max_probe_modes', 8),
-        max_OPR_modes=config['data'].get('max_OPR_modes', 1),
+        os.path.expanduser(test_data_path),
+        data.get('scale', 10000.0),
+        os.path.expanduser(normalization_path) if normalization_path is not None else None,
+        default_normalization=data.get('default_normalization', 100000.0),
+        apply_noise=data.get('test_apply_noise', False),
+        cache_object=data.get('cache_object', True),
+        cache_memory_budget_mb=data.get('cache_memory_budget_mb', 512),
+        max_probe_modes=data.get('max_probe_modes', 8),
+        max_OPR_modes=data.get('max_OPR_modes', 1),
+        object_name=data.get('test_dataset_object_name'),
     )
 
     BATCH_SIZE = 256
@@ -48,8 +73,8 @@ def main() -> None:
 
     # Load model
     print('Loading model')
-    img_size = config['model']['encoder']['img_size']
-    model = PtychoFM(config=config['model'])
+    img_size = config.model.encoder.img_size
+    model = PtychoFM(config=config.model.model_dump(exclude_unset=True))
 
     DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -58,8 +83,7 @@ def main() -> None:
         torch.cuda.empty_cache()
         print(f'GPU memory before loading model: {torch.cuda.memory_allocated()/1024**3:.2f} GiB allocated, {torch.cuda.memory_reserved()/1024**3:.2f} GiB reserved')
 
-    run_path = str(run_directory(config))
-    model.load_state_dict(torch.load(os.path.join(run_path, 'best_model.pth'), map_location=DEVICE, weights_only=True))
+    model.load_state_dict(torch.load(checkpoint.expanduser(), map_location=DEVICE, weights_only=True))
     print('Model loaded successfully')
 
     if torch.cuda.is_available():
@@ -161,15 +185,11 @@ def main() -> None:
         print(f'Completed {prefix} inference: {sample_idx} samples saved')
 
     # Save results
-    RESULTS_PATH = '/scratch/aileenluo/ptycho-vit/results'
-    results_run = os.path.join(RESULTS_PATH, 'run' + run_name)
-    if not os.path.isdir(RESULTS_PATH):
-        os.mkdir(RESULTS_PATH)
-    if not os.path.isdir(results_run):
-        os.mkdir(results_run)
-
+    output_dir = (args.output_dir or default_output_dir).expanduser()
+    output_dir.mkdir(parents=True, exist_ok=True)
     print('Running inference on test set...')
-    predict_and_save(model, test_loader, results_run, 'scan807', img_size)
+    prefix = test_dataset.dp_file.stem.removesuffix("_dp")
+    predict_and_save(model, test_loader, output_dir, prefix, img_size)
 
 
 if __name__ == "__main__":

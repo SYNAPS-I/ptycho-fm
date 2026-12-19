@@ -225,11 +225,11 @@ def test_index_initialization_reads_only_missing_dp_metadata(tmp_path, monkeypat
             dataset[index]
 
 
-@pytest.mark.parametrize("entry", ["/absolute.hdf5,4", "a_dp.hdf5,-1", "a_dp.hdf5,1.5",
+@pytest.mark.parametrize("entry", ["{root}/a_dp.hdf5,4", "a_dp.hdf5,-1", "a_dp.hdf5,1.5",
                                    "a_dp.hdf5,nan", "../escape.hdf5,4", "missing_dp.hdf5,4"])
 def test_invalid_csv_raises(tmp_path, entry):
     make_pair(tmp_path, "a")
-    (tmp_path / "index.csv").write_text(f"dp_path,n_dps\n{entry}\n")
+    (tmp_path / "index.csv").write_text(f"dp_path,n_dps\n{entry.format(root=tmp_path)}\n")
     with pytest.raises((ValueError, FileNotFoundError)):
         CombinedDataset(tmp_path)
 

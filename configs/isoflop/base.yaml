@@ -54,4 +54,4 @@ model:
     phase_activation: custom
 
 paths:
-  model_save_path: ./outputs/isoflop
+  model_save_path: ./models/isoflop

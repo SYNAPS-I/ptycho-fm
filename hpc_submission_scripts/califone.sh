@@ -2,26 +2,24 @@
 # Run this inside an interactive PBS/qsub session, for example:
 #   qsub -I -q AiLowQ -l mem=400mb,ncpus=1,ngpus=1,gdata=true
 #
-# The script flattens the nested ptychodus data layout using symlinks, updates
-# config.yaml to point at the flat directory, then starts training.
+# The script flattens the nested Ptychodus data layout using symlinks and
+# starts training. Set RAW_BASE and optionally CONFIG_PATH or FLAT_DIR.
 
 # WARNING: Not tested with the current status of Califone
 
 set -euo pipefail
 
-PROJECT_DIR="${PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+PROJECT_DIR="${PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 CONFIG_PATH="${CONFIG_PATH:-$PROJECT_DIR/config.yaml}"
 
 # This is the parent that contains S03000-03999. create_symlinks.sh scans
 # "$RAW_BASE"/S*-*/Sxxxxx for ptychodus_dp.hdf5 and ptychodus_para.hdf5.
-RAW_BASE="${RAW_BASE:-/gdata/dm/CAI/synaps_i/data/converted/lamni/2025-3/31ide_2025-11-18/SparkPixRT2_130nm_rerecon/eiger_4}"
+RAW_BASE="${RAW_BASE:?Set RAW_BASE to the directory containing the nested scans}"
 
 # Directory used by training. It will contain Sxxxxx_dp.hdf5 and
 # Sxxxxx_para.hdf5 symlinks.
-FLAT_DIR="${FLAT_DIR:-/scratch/aileenluo/ptycho-vit/flat_data/S03000-03999}"
-
-# Normalization dictionary generated from the configured training data path.
-NORMALIZATION_PATH="${NORMALIZATION_PATH:-$FLAT_DIR/normalization.pkl}"
+FLAT_DIR="${FLAT_DIR:-workspace/flat_data}"
+NORMALIZATION_PATH="${NORMALIZATION_PATH:-}"
 
 # File names inside each nested scan directory.
 export DP_NAME="${DP_NAME:-ptychodus_dp.hdf5}"
@@ -35,7 +33,7 @@ LOAD_MODULES="${LOAD_MODULES:-1}"
 VENV_PATH="${VENV_PATH:-$PROJECT_DIR/.venv}"
 REQUIRE_VENV="${REQUIRE_VENV:-1}"
 
-# Set to 0 if config.yaml already points at FLAT_DIR and should not be edited.
+# Set to 0 to use the data and normalization paths in CONFIG_PATH.
 UPDATE_CONFIG="${UPDATE_CONFIG:-1}"
 
 # Training launch settings. Keep this in sync with the GPU count requested from
@@ -58,7 +56,7 @@ if [[ -f "$VENV_PATH/bin/activate" ]]; then
   source "$VENV_PATH/bin/activate"
 elif [[ "$REQUIRE_VENV" == "1" ]]; then
   echo "ERROR: Repository venv not found at $VENV_PATH"
-  echo "Set VENV_PATH=/path/to/venv or REQUIRE_VENV=0 to use python from PATH."
+  echo "Set VENV_PATH to your virtual environment or REQUIRE_VENV=0 to use python from PATH."
   exit 1
 else
   echo "WARNING: Repository venv not found at $VENV_PATH; using python from PATH."
@@ -68,64 +66,42 @@ echo "Project: $PROJECT_DIR"
 echo "Config:  $CONFIG_PATH"
 echo "Source:  $RAW_BASE"
 echo "Flat:    $FLAT_DIR"
-echo "Norm:    $NORMALIZATION_PATH"
 echo "Python:  $(command -v python)"
-echo "Launch:  torchrun --nnodes $NNODES --nproc-per-node $NPROC_PER_NODE main.py"
 echo
 
 bash "$PROJECT_DIR/scripts/create_symlinks.sh" "$RAW_BASE" "$FLAT_DIR"
 
 if [[ "$UPDATE_CONFIG" == "1" ]]; then
-  BACKUP_PATH="${CONFIG_PATH}.bak.$(date +%Y%m%d_%H%M%S)"
-  cp "$CONFIG_PATH" "$BACKUP_PATH"
-  echo "Backed up config.yaml to $BACKUP_PATH"
-
-  python - "$CONFIG_PATH" "$FLAT_DIR" "$NORMALIZATION_PATH" <<'PY'
+  mkdir -p workspace
+  local_config="$(mktemp workspace/califone-config.XXXXXX)"
+  trap 'rm -f -- "$local_config"' EXIT
+  python - "$CONFIG_PATH" "$FLAT_DIR" "$NORMALIZATION_PATH" >"$local_config" <<'PY'
 import sys
 from pathlib import Path
 
 import yaml
 
-config_path = Path(sys.argv[1])
-flat_dir = sys.argv[2]
-normalization_path = sys.argv[3]
+config_path, data_path, normalization_path = sys.argv[1:]
+if not normalization_path:
+    candidate = Path(data_path) / "normalization.pkl"
+    normalization_path = str(candidate) if candidate.is_file() else None
 
-with config_path.open("r") as f:
-    config = yaml.safe_load(f)
-
-old_path = config.setdefault("data", {}).get("data_path")
-old_norm_path = config["data"].get("normalization_dict_path")
-old_test_norm_path = config["data"].get("test_normalization")
-config["data"]["data_path"] = flat_dir
-config["data"]["normalization_dict_path"] = normalization_path
-config["data"]["test_normalization"] = normalization_path
-
-with config_path.open("w") as f:
-    yaml.safe_dump(config, f, sort_keys=False)
-
-print(f"Updated data.data_path: {old_path} -> {flat_dir}", flush=True)
-print(
-    "Updated normalization paths: "
-    f"{old_norm_path}, {old_test_norm_path} -> {normalization_path}",
-    flush=True,
-)
+print(yaml.safe_dump({
+    "extends": str(Path(config_path).resolve()),
+    "data": {
+        "data_path": data_path,
+        "packed": False,
+        "normalization_dict_path": normalization_path,
+        "test_normalization": normalization_path,
+    },
+}))
 PY
-else
-  echo "Skipping config.yaml update because UPDATE_CONFIG=$UPDATE_CONFIG"
+  CONFIG_PATH="$local_config"
 fi
-
-# Normalization only needs to be built once for a persistent FLAT_DIR.
-# Uncomment this block if the HDF5 set changes or normalization.pkl is missing.
-# echo
-# echo "Creating normalization dictionary..."
-# python "$PROJECT_DIR/scripts/make_normalization_dict.py" \
-#   --config "$CONFIG_PATH" \
-#   --output "$NORMALIZATION_PATH" \
-#   --update-config
 
 echo
 echo "Starting training..."
 python -m torch.distributed.run \
   --nnodes "$NNODES" \
   --nproc-per-node "$NPROC_PER_NODE" \
-  main.py
+  -m ptycho_fm.train --config "$CONFIG_PATH"
