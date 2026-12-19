@@ -126,13 +126,13 @@ def test_cli_paths_override_inherited_config_before_training(
 ):
     base = {
         'data': {
-            'data_path': '/old/data',
-            'test_path': '/old/test/scan_dp.hdf5',
-            'normalization_dict_path': '/old/data/train_norm.pkl',
-            'test_normalization': '/old/test/test_norm.pkl',
+            'data_path': 'old/data',
+            'test_path': 'old/test/scan_dp.hdf5',
+            'normalization_dict_path': 'old/data/train_norm.pkl',
+            'test_normalization': 'old/test/test_norm.pkl',
         },
-        'training': {'finetune_from_model': '/old/model.pth'},
-        'paths': {'model_save_path': '/old/models'},
+        'training': {'finetune_from_model': 'old/model.pth'},
+        'paths': {'model_save_path': 'old/models'},
     }
     (tmp_path / 'base.yaml').write_text(yaml.safe_dump(base))
     (tmp_path / 'config.yaml').write_text('extends: base.yaml\n')
@@ -177,13 +177,13 @@ def test_cli_paths_override_inherited_config_before_training(
 def test_path_overrides_are_independent_and_optional(tmp_path, override):
     config = {
         'data': {
-            'data_path': '/old/data',
-            'test_path': '/old/test/scan_dp.hdf5',
-            'normalization_dict_path': '/old/data/norm.pkl',
-            'test_normalization': '/old/test/test_norm.pkl',
+            'data_path': 'old/data',
+            'test_path': 'old/test/scan_dp.hdf5',
+            'normalization_dict_path': 'old/data/norm.pkl',
+            'test_normalization': 'old/test/test_norm.pkl',
         },
-        'training': {'finetune_from_model': '/old/model.pth'},
-        'paths': {'model_save_path': '/old/models'},
+        'training': {'finetune_from_model': 'old/model.pth'},
+        'paths': {'model_save_path': 'old/models'},
     }
     args = SimpleNamespace(
         data_path=None, test_path=None, finetune_from_model=None, model_save_path=None
@@ -197,24 +197,24 @@ def test_path_overrides_are_independent_and_optional(tmp_path, override):
     assert original.model_dump(exclude_unset=True) == config
     config = updated.model_dump(exclude_unset=True)
 
-    assert config['data']['data_path'] == (str(tmp_path) if override == 'data_path' else '/old/data')
-    assert config['data']['test_path'] == (str(tmp_path) if override == 'test_path' else '/old/test/scan_dp.hdf5')
+    assert config['data']['data_path'] == (str(tmp_path) if override == 'data_path' else 'old/data')
+    assert config['data']['test_path'] == (str(tmp_path) if override == 'test_path' else 'old/test/scan_dp.hdf5')
     assert config['data']['normalization_dict_path'] == (
-        None if override == 'data_path' else '/old/data/norm.pkl'
+        None if override == 'data_path' else 'old/data/norm.pkl'
     )
     assert config['data']['test_normalization'] == (
-        None if override == 'data_path' else '/old/test/test_norm.pkl'
+        None if override == 'data_path' else 'old/test/test_norm.pkl'
     )
     assert config['training']['finetune_from_model'] == (
-        str(tmp_path) if override == 'finetune_from_model' else '/old/model.pth'
+        str(tmp_path) if override == 'finetune_from_model' else 'old/model.pth'
     )
     assert config['paths']['model_save_path'] == (
-        str(tmp_path) if override == 'model_save_path' else '/old/models'
+        str(tmp_path) if override == 'model_save_path' else 'old/models'
     )
 
 
-@pytest.mark.parametrize('normalization', ['norm.pkl', 'metadata/norm.pkl', '/old/norm.pkl', None])
-@pytest.mark.parametrize('test_path', [None, '/new/test/scan_dp.hdf5'])
+@pytest.mark.parametrize('normalization', ['norm.pkl', 'metadata/norm.pkl', 'old/norm.pkl', None])
+@pytest.mark.parametrize('test_path', [None, 'new/test/scan_dp.hdf5'])
 @pytest.mark.parametrize('file_exists', [False, True])
 def test_normalization_paths_use_optional_cli_training_map(
     tmp_path, normalization, test_path, file_exists,
@@ -289,10 +289,10 @@ def test_cli_paths_can_supply_missing_settings_and_expand_home(tmp_path, monkeyp
 
 
 def test_run_name_is_generated_once_and_legacy_run_num_is_supported():
-    config = {"trainer": {"run_name": None}, "paths": {"model_save_path": "/models"}}
+    config = {"trainer": {"run_name": None}, "paths": {"model_save_path": "models"}}
     moment = datetime(2026, 9, 23, 14, 35, 12, tzinfo=UTC)
     assert config_utils.resolve_run_name(config, generate=True, now=moment) == "20260923-143512"
-    assert config_utils.run_directory(config) == Path("/models/run20260923-143512")
+    assert config_utils.run_directory(config) == Path("models/run20260923-143512")
     assert config_utils.resolve_run_name(config, generate=True) == "20260923-143512"
 
     legacy = {"trainer": {"run_num": 7}}

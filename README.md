@@ -91,7 +91,7 @@ pip install -e .
 
 After install, the package is importable as `ptycho_fm`, and two console scripts are on PATH:
 
-- `ptycho-fm-train --config "$PWD/config.yaml"` — training entry point (equivalent to `python -m ptycho_fm.train`)
+- `ptycho-fm-train --config config.yaml` — training entry point (equivalent to `python -m ptycho_fm.train`)
 - `ptycho-fm-infer` — inference entry point (equivalent to `python -m ptycho_fm.inference`)
 
 The distribution is named `ptycho-fm`; the Python import name is `ptycho_fm`.
@@ -141,10 +141,10 @@ Training also accepts optional path overrides:
 
 ```bash
 ptycho-fm-train --config config.yaml \
-  --data-path /path/to/training-data \
-  --test-path /path/to/test-data/scan_dp.hdf5 \
-  --finetune-from-model /path/to/model.pth \
-  --model-save-path /path/to/models
+  --data-path data/train \
+  --test-path data/test/scan_dp.hdf5 \
+  --finetune-from-model checkpoints/pretrained/best_model.pth \
+  --model-save-path models
 ```
 
 The same options work with `python -m ptycho_fm.train` and
@@ -163,6 +163,36 @@ falling back to `data.default_normalization` for missing (NaN) values.
 An existing invalid or unreadable file still raises an error. Without `--data-path`,
 explicit normalization paths in YAML retain their existing behavior, including an
 error for a missing file.
+
+### Local paths
+
+Run the examples from the repository root. The default configuration expects packed
+training data in `data/train` and writes checkpoints to `models`. Set
+`data.packed: false` for a directory of paired HDF5 files. Set `data.test_path`
+to enable test plots. Set `mlflow.enabled: false` in your local config for a run
+without experiment tracking, or point `mlflow.tracking_uri` to your server.
+
+Keep machine-specific settings in a file such as `workspace/config.local.yaml`.
+Set `extends: ../config.yaml` and override the data, normalization, or output
+settings you need. Launch it with `ptycho-fm-train --config workspace/config.local.yaml`.
+Paths inside YAML use the working directory, while `extends` is relative to the
+YAML file that contains it. Git ignores `workspace/`, `data/`, `checkpoints/`,
+`models/`, and `results/` at the repository root, so you can also link local data
+there.
+
+Notebook examples use paths under `data/` and `results/`. Set the notebook
+kernel's working directory to the repository root or edit the input paths in the
+notebook to point to your files.
+
+Cluster launchers read site paths from their environment. For example, set
+`PROJECT_DIR` and `CONFIG_PATH` for a Polaris submission when you need to select
+a different checkout or config. Set `MODULEFILES_DIR` if the environment
+requires an extra module search directory. For Oracle Cloud, set `SRC` to the
+source dataset and `DEST_BASE` to node-local scratch when staging. Point
+`DATA_DIR` to the staged directory on each node when checking data or generating
+an index or normalization map.
+Use `WANDB_API_KEY_FILE` on Polaris or Oracle Cloud if the job needs a shared
+file containing the W&B credential.
 
 ### Model Architecture
 
@@ -201,16 +231,11 @@ model:
 
 ```yaml
 data:
-  # Option 1: List specific files
-  datafiles:
-    - '/path/to/object1_dp.hdf5'
-    - '/path/to/object2_dp.hdf5'
-
-  # Option 2: Auto-discover all paired files in directory
-  # data_path: '/path/to/data/'
+  data_path: data/train
+  packed: false  # Auto-discover paired files
 
   scale: 10000.0
-  normalization_dict_path: '/path/to/norm_factors.pkl'  # Optional
+  normalization_dict_path: null  # Optional, e.g. data/train/normalization.pkl
   apply_noise: true        # Add synthetic noise to training and validation data
   test_apply_noise: false  # Add synthetic noise to test/inference data independently
   split_unit: object  # object (default) or pattern
@@ -302,24 +327,32 @@ predicted_diffraction = |Psi|²
 Run from the repository root to use its `config.yaml`:
 
 ```bash
-ptycho-fm-train --config "$PWD/config.yaml"
+ptycho-fm-train --config config.yaml
 # equivalent:
-python -m ptycho_fm.train --config "$PWD/config.yaml"
+python -m ptycho_fm.train --config config.yaml
 ```
 
 ### Multi-GPU Training with DDP
 
 ```bash
-torchrun --nnodes 1 --nproc-per-node 2 -m ptycho_fm.train --config "$PWD/config.yaml"
+torchrun --nnodes 1 --nproc-per-node 2 -m ptycho_fm.train --config config.yaml
 ```
 
 ### Inference
 
 ```bash
-ptycho-fm-infer
-# equivalent:
-python -m ptycho_fm.inference
+ptycho-fm-infer --config config.yaml \
+  --test-path data/test/scan_dp.hdf5 \
+  --checkpoint checkpoints/best_model.pth \
+  --output-dir results/inference
 ```
+
+Inference saves per-pattern arrays named for the input scan. Use
+`--normalization-file` to supply a separate normalization map. If the config
+specifies a saved run under `paths.model_save_path` and `trainer.run_name`,
+inference can load that run's `best_model.pth` when `--checkpoint` is omitted.
+In that case, the default output directory includes the run name.
+The same options work with `python -m ptycho_fm.inference`.
 
 ## Data Loading
 

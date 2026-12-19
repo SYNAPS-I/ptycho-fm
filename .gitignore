@@ -9,8 +9,12 @@ __pycache__/
 wandb/
 /mlflow-data/
 
-# root-only workspace
+# Local configs, datasets, weights, and results
 /workspace/
+/data/
+/checkpoints/
+/models/
+/results/
 
 # compiled python
 *.pyc

@@ -2,33 +2,15 @@
 
 # Data Configuration
 data:
-  # Option 1: Specify a list of specific files to use
-  #datafiles:
-  #   - '/pscratch/sd/e/edey/aileen/data/eagle256_dp.hdf5'
-  #   - '/pscratch/sd/e/edey/aileen/data/cameraman256_dp.hdf5'
-  #   - '/pscratch/sd/e/edey/aileen/data/brick256_dp.hdf5'
-  #   - '/pscratch/sd/e/edey/aileen/data/grass256_dp.hdf5'
-  #   - '/pscratch/sd/e/edey/aileen/data/gravel256_dp.hdf5'
-  #   - '/pscratch/sd/e/edey/aileen/data/astronaut_dp.hdf5'
-  #   - '/pscratch/sd/e/edey/aileen/data/rocket_dp.hdf5'    #test probe is simillar as those
-  #   - '/pscratch/sd/e/edey/aileen/data/coffee_dp.hdf5'
-
-  # Option 2: Specify a directory - will auto-discover all paired files
-  # (comment out 'datafiles' above and uncomment this to use)
-  # data_path: '/eagle/SYNAPS-I/data/lamni/2025-2/31ide_2025-06-12_subset/'
-  data_path: '/eagle/SYNAPS-I/data/lamni/2025-3/31ide_2025-11-18/SparkPixRT2_130nm_subset5_rerecon'
-  # test_path: '/lus/eagle/projects/SYNAPS-I/data/lamni/2025-2/31ide_2025-06-12_testset/S03999/ptychodus_dp.hdf5'
-  test_path: '/eagle/SYNAPS-I/data/lamni/2025-3/31ide_2025-11-18/SparkPixRT2_130nm/eiger_4/S04000-04999/S04480/ptychodus_dp.hdf5'
-  test_dataset_object_name: "eiger_4/S04000-04999/S04480/ptychodus"
+  # Paths are relative to the working directory. A local config can override them.
+  data_path: data/polaris/train
+  test_path: null  # Optional, e.g. data/polaris/test/scan_dp.hdf5
+  test_dataset_object_name: null  # Optional normalization-map key
   scale: 10000.0
 
-  # Normalization dictionary: pickle file containing {object_name: normalization_factor} mapping
-  # If not specified or file not found, will use default normalization value
-  normalization_dict_path: '/eagle/SYNAPS-I/data/lamni/2025-3/31ide_2025-11-18/SparkPixRT2_130nm/normalization_31ide_2025-11-18_SparkPixRT2_130nm.pkl'
-  # normalization_dict_path: '/pscratch/sd/e/edey/ptycho_peco/ptycho-vit/normalization_fulldata.pkl'
-  # normalization_dict_path: '/pscratch/sd/e/edey/ptycho_peco/ptycho-vit/normalization.pkl'
-  # test_normalization: '/eagle/SYNAPS-I/data/lamni/2025-2/31ide_2025-06-12/normalization_31ide_2025-06-12.pkl'
-  test_normalization: '/eagle/SYNAPS-I/data/lamni/2025-3/31ide_2025-11-18/SparkPixRT2_130nm/normalization_31ide_2025-11-18_SparkPixRT2_130nm.pkl'
+  # Set either normalization map to null to use the default normalization.
+  normalization_dict_path: null  # Optional, e.g. data/polaris/train/normalization.pkl
+  test_normalization: null  # Optional, e.g. data/polaris/test/normalization.pkl
 
   train_split: 0.95  # Fraction of data for training (remainder used for validation)
   random_seed: 8
@@ -70,7 +52,7 @@ training:
   validation_plot_freq: 1  # Plot validation results every N epochs
   test_plot_freq: 5
   resume_from_checkpoint: false  # Leave false to avoid loading old optimizer state
-  finetune_from_model: '/lus/eagle/projects/SYNAPS-I/mingdu/ptycho-vit/workspace/models_for_FT/Fine_tune_360/best_model.pth'  # set to your pretrained weights
+  finetune_from_model: checkpoints/pretrained/best_model.pth
 
   checkpoint_freq: 1
 
@@ -100,7 +82,7 @@ model:
     dropout: 0.1
 # Paths
 paths:
-  model_save_path: '/lus/eagle/projects/SYNAPS-I/mingdu/ptycho-vit/workspace/models_for_FT/Fine_tune_360/finetuned_model'
+  model_save_path: models/polaris
 
 # WandB Configuration
 wandb:

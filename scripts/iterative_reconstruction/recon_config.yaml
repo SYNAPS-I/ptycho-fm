@@ -3,7 +3,7 @@ mode: range
 
 # Range mode options. Replace these with the corresponding commented watch
 # options below when mode is watch.
-data_root: /path/to/data
+data_root: data/scans
 data_format: auto
 scan_start: 1
 scan_end: 10
@@ -17,12 +17,12 @@ positions_template: positions.csv
 output_template: "{rel_dir}"
 
 # Watch mode options:
-# watch_dir: /path/to/incoming/data
+# watch_dir: data/incoming
 # file_glob: "*.h5"
 # scan_regex: 'scan_(\d+)_.*\.h5$'
 # recursive: false
-# probe_path: /path/to/probe.npy
-# positions_path: /path/to/positions.csv
+# probe_path: data/calibration/probe.npy
+# positions_path: data/calibration/positions.csv
 # output_template: "."
 # process_existing: false
 

@@ -93,7 +93,7 @@ def test_omitted_null_and_legacy_values_are_distinct():
         'data': {'test_path': None, 'max_OPR_modes': 3},
         'training': {'batch_size': 4, 'validation_plot_num_objects': None},
         'model': {'encoder_type': 'pretrained', 'scaling': {'log_scale_amp': -2.0}},
-        'trainer': {'run_num': 7}, 'paths': {'model_save_path': '/models'},
+        'trainer': {'run_num': 7}, 'paths': {'model_save_path': 'models'},
     })
     raw = config.model_dump(exclude_unset=True)
     assert raw['data'] == {'test_path': None, 'max_OPR_modes': 3}
@@ -104,7 +104,7 @@ def test_omitted_null_and_legacy_values_are_distinct():
     assert config.training.validation_plot_num_objects is None
     assert resolve_run_name(config) == '7'
     assert config.trainer.run_name == '7'
-    assert run_directory(config) == Path('/models/run7')
+    assert run_directory(config) == Path('models/run7')
     assert config.model_dump(exclude_unset=True)['trainer']['run_name'] == '7'
 
 
@@ -142,7 +142,7 @@ def test_typed_cli_overrides_missing_sections_and_launcher(tmp_path, monkeypatch
     assert config.trainer.run_name is None
 
 
-@pytest.mark.parametrize('test_path', [None, '/test.hdf5'])
+@pytest.mark.parametrize('test_path', [None, 'data/test.hdf5'])
 def test_typed_cli_preserves_unrelated_settings_and_omissions(test_path):
     config = PtychoFMConfig.model_validate({'data': {'split_unit': 'pattern'}})
     args = SimpleNamespace(data_path=None, test_path=test_path,

@@ -9,7 +9,7 @@ The launcher does not allocate nodes or start remote processes itself.
 Single-node example:
 
 ```bash
-python scripts/s26/flyscan_inference_dispatch.py /data/scans \
+python scripts/s26/flyscan_inference_dispatch.py data/scans \
   --node-rank 0 --num-nodes 1 --gpus 0 1 \
   --data-format raw-h5 --raw-crop 0 511 0 511 --bin 2 \
   --config config.yaml --checkpoint model.pth --output-dir results \
@@ -28,7 +28,7 @@ Output filenames and crop subdirectories follow the single-GPU script.
 For multiple nodes, create a canonical plan once:
 
 ```bash
-python scripts/s26/flyscan_inference_dispatch.py /data/scans \
+python scripts/s26/flyscan_inference_dispatch.py data/scans \
   --node-rank 0 --num-nodes 2 --gpus 0 1 --data-format raw-h5 \
   --write-shard-plan plan.json --plan-only
 ```

@@ -2,9 +2,9 @@
 
 # Data Configuration
 data:
-  data_path: '/mnt/localdisk/scratch/aileenluo/sim_cleanedProbe_2_packed'
+  data_path: data/train
   packed: true # set to true if using packed data
-  test_path: '/mnt/localdisk/scratch/aileenluo/finetune_20260225/scan_43_100035_dp.hdf5'
+  test_path: null  # Optional paired test scan, e.g. data/test/scan_dp.hdf5
   test_dataset_object_name: null  # Optional normalization-map key for the test object
   scale: 10000.0
   # Synthetic Poisson noise augmentation for the training and validation split.
@@ -18,9 +18,8 @@ data:
   # Normalization dictionary: pickle file containing {object_name: normalization_factor} mapping
   # Omitted file or missing object key uses the default; invalid/unreadable files raise an error.
   # --data-path uses normalization.pkl when present, otherwise leaves normalization paths null.
-  # normalization_dict_path: '/pscratch/sd/e/edey/ptycho_peco/ptycho-vit/normalization_fulldata.pkl'  # Set to null if normalization file doesn't exist, or provide path to .pkl file
-  normalization_dict_path: '/mnt/localdisk/scratch/aileenluo/sim_cleanedProbe_2_packed/normalization.pkl'
-  test_normalization: '/mnt/localdisk/scratch/aileenluo/norm_20260225.pkl'
+  normalization_dict_path: null  # Optional, e.g. data/train/normalization.pkl
+  test_normalization: null  # Optional, e.g. data/test/normalization.pkl
   default_normalization: 10000.0
 
   cache_object: false
@@ -121,7 +120,7 @@ training:
   validation_plot_object_crop: 180
   test_plot_freq: 1 # Plot stitched test results every M epochs
   test_plot_object_crop: 180
-  resume_from_checkpoint: true  # Set to true to resume training from checkpoint
+  resume_from_checkpoint: false  # Enable with a previously saved trainer.run_name
   # Save model weights each epoch as model_epoch_XXX.pth
   save_epoch_models: true
   # Save full training state (optimizer etc.) every N epochs; 0 disables (can be large for Adam).
@@ -196,7 +195,7 @@ model:
 
 # Paths
 paths:
-  model_save_path: '/mnt/localdisk/scratch/aileenluo/models'
+  model_save_path: models
 
 # Experiment Tracking
 # Enable exactly one backend. Keep the unused backend's entire block commented
@@ -227,4 +226,4 @@ mlflow:
 
 # Trainer Configuration
 trainer:
-  run_name: '20260924-191531'  # Fresh runs generate YYYYMMDD-HHMMSS; set it to that name to resume
+  run_name: null  # Fresh runs generate YYYYMMDD-HHMMSS; set the saved name to resume
