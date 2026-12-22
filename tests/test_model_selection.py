@@ -14,6 +14,7 @@ from ptycho_fm.model.model import (
     PtychoFMInference,
     PtychoFMReIm,
 )
+from scripts.convert_pt_to_onnx import ExportConfig, export_onnx
 from scripts.run_inference_and_stitch import (
     build_dataloader,
     load_checkpoint,
@@ -49,12 +50,19 @@ def config():
     }
 
 
-def test_inference_checkpoint_round_trip(config, tmp_path):
+@pytest.mark.parametrize("legacy_decoder", [False, True], ids=["linear", "conv2d"])
+@pytest.mark.parametrize("predict_diffraction", [False, True])
+def test_inference_checkpoint_round_trip(config, tmp_path, legacy_decoder, predict_diffraction):
     trained_model = PtychoFM(config=config["model"]).eval()
+    state = trained_model.state_dict()
+    if legacy_decoder:
+        for decoder in ("amp_decoder", "ph_decoder"):
+            key = f"{decoder}.output.weight"
+            state[key] = state[key][..., None, None]
     checkpoint = tmp_path / "model.pth"
-    torch.save(trained_model.state_dict(), checkpoint)
+    torch.save(state, checkpoint)
 
-    model, img_size = resolve_model_and_size(config)
+    model, img_size = resolve_model_and_size(config, predict_diffraction=predict_diffraction)
     load_checkpoint(model, checkpoint, torch.device("cpu"))
     model.eval()
     assert img_size == 32
@@ -66,17 +74,55 @@ def test_inference_checkpoint_round_trip(config, tmp_path):
         torch.ones(2),
     )
     with torch.no_grad():
-        _expected_diff, expected_amp, expected_phase = trained_model(*inputs)
-        actual_amp, actual_phase = model(inputs[0])
+        expected = trained_model(*inputs)
+        if predict_diffraction:
+            actual = model(*inputs)
+        else:
+            expected = expected[1:]
+            actual = model(inputs[0])
 
     for result, reference in zip(
-        (actual_amp, actual_phase),
-        (expected_amp, expected_phase),
+        actual,
+        expected,
         strict=True,
     ):
         assert result.shape == (2, 1, img_size, img_size)
         assert torch.isfinite(result).all()
         torch.testing.assert_close(result, reference)
+
+
+@pytest.mark.parametrize("legacy_decoder", [False, True], ids=["linear", "conv2d"])
+def test_onnx_export_preserves_amp_and_phase(config, tmp_path, legacy_decoder):
+    from onnx.reference import ReferenceEvaluator
+
+    model = PtychoFMInference(config=config["model"]).eval()
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(yaml.safe_dump(config))
+    checkpoint_path = tmp_path / "checkpoint_model.pth"
+    state = model.state_dict()
+    if legacy_decoder:
+        for decoder in ("amp_decoder", "ph_decoder"):
+            key = f"{decoder}.output.weight"
+            state[key] = state[key][..., None, None]
+    torch.save(state, checkpoint_path)
+
+    output_path = tmp_path / "model.onnx"
+    export_onnx(ExportConfig(
+        config_path=config_path,
+        checkpoint_path=checkpoint_path,
+        output_path=output_path,
+        batch_size=1,
+        opset=17,
+        dynamic_batch=False,
+        output_kind="amp_phase",
+        verify=True,
+    ))
+
+    inputs = torch.rand(1, 1, 32, 32)
+    with torch.no_grad():
+        expected = torch.cat(model(inputs), dim=1).numpy()
+    (actual,) = ReferenceEvaluator(str(output_path)).run(None, {"input": inputs.numpy()})
+    np.testing.assert_allclose(actual, expected, atol=1e-5, rtol=1e-5)
 
 
 @pytest.mark.parametrize(
