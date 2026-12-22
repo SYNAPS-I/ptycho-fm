@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-WORKDIR="/fss/projects/synaps-i/mingdu/ptycho-vit"
+WORKDIR="${WORKDIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 SCRIPTS_DIR="${WORKDIR}/scripts"
-NODELIST_FILE=""
+DATA_DIR="${DATA_DIR:?Set DATA_DIR to the staged dataset directory on each node}"
+NODELIST_FILE="${NODELIST_FILE:-}"
 # Logging
-LOG_DIR="${WORKDIR}/workspace/logs"
+LOG_DIR="${LOG_DIR:-$WORKDIR/workspace/logs}"
 TMUX_SESSION_BASE="ptycho_normdict"
 # Set to a positive integer to use only the first N nodes (0 = all nodes)
 NUM_NODES=0
@@ -85,22 +86,18 @@ for host in "${HOST_ARR[@]}"; do
   log_file="${LOG_DIR}/make_normalization_dict_${host}.log"
   echo "  running on ${host}"
   session_name="${TMUX_SESSION_BASE}_${host}"
+  printf -v job_command 'cd %q && source %q && torchrun --nnodes 1 --nproc_per_node 4 %q %q --output-path %q > %q 2>&1' \
+    "$WORKDIR" "$WORKDIR/.venv/bin/activate" "$SCRIPTS_DIR/make_normalization_dict.py" \
+    "$DATA_DIR" "${DATA_DIR%/}/normalization.pkl" "$log_file"
+  printf -v tmux_command 'bash -lc %q' "$job_command"
   if ! ssh "${host}" "bash -s" <<EOF
 set -euo pipefail
-mkdir -p "${LOG_DIR}"
+mkdir -p $(printf '%q' "$LOG_DIR")
 if tmux has-session -t "${session_name}" >/dev/null 2>&1; then
   echo "ERROR: tmux session already exists: ${session_name}" >&2
   exit 10
 fi
-tmux new-session -d -s "${session_name}" "bash -lc '
-  cd \"${WORKDIR}\"
-  source \"${WORKDIR}/.venv/bin/activate\"
-  cd \"${SCRIPTS_DIR}\"
-  torchrun --nnodes 1 --nproc_per_node 4 \\
-    make_normalization_dict.py /mnt/localdisk/scratch/simulated_data_cleanedProbe_2/ \\
-    --output-path /mnt/localdisk/scratch/simulated_data_cleanedProbe_2/normalization.pkl \\
-    > \"${log_file}\" 2>&1
-'"
+tmux new-session -d -s "${session_name}" $(printf '%q' "$tmux_command")
 EOF
   then
     echo "  ERROR: failed on ${host} (see ${log_file})"

@@ -46,14 +46,14 @@ def reconstruction_options(**overrides):
 def recon_job(scan: int) -> object:
     return dispatch.ReconJob(
         scan=scan,
-        data_path=f"/data/scan_{scan}.h5",
-        data_dir="/data",
+        data_path=f"data/scan_{scan}.h5",
+        data_dir="data",
         data_format="h5",
         scan_glob=f"scan_{scan}.h5",
         bin_dir_template=".",
-        probe_path="/data/probe.npy",
-        positions_path="/data/positions.csv",
-        output_dir=f"/output/{scan}",
+        probe_path="data/probe.npy",
+        positions_path="data/positions.csv",
+        output_dir=f"output/{scan}",
         object_name=f"scan_{scan}",
         num_probe_modes=2,
     )
@@ -227,7 +227,7 @@ def test_total_variation_accepts_raar_engine():
         [
             "range",
             "--data-root",
-            "/data",
+            "data",
             "--scan-start",
             "1",
             "--scan-end",
@@ -256,7 +256,7 @@ def test_yaml_config_can_supply_mode_and_all_required_range_arguments(tmp_path):
     config_path.write_text(
         """
 mode: range
-data_root: /data
+data_root: data
 scan_start: 4
 scan_end: 8
 probe_template: probe.npy
@@ -321,7 +321,7 @@ process_existing: true
         (
             """
 mode: range
-data_root: /data
+data_root: data
 scan_start: 1
 scan_end: 1
 probe_template: probe.npy
@@ -334,7 +334,7 @@ unknown_option: value
         (
             """
 mode: watch
-watch_dir: /data
+watch_dir: data
 probe_path: probe.npy
 positions_path: positions.csv
 crop: [0, 3, 0, 3]

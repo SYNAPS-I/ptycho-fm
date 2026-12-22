@@ -5,8 +5,6 @@
 #PBS -l place=scatter
 #PBS -l walltime=01:00:00  
 #PBS -l filesystems=home:eagle
-#PBS -o /eagle/SYNAPS-I/mingdu/ptycho-vit/workspace/ptycho_vit_polaris_%j.log
-#PBS -e /eagle/SYNAPS-I/mingdu/ptycho-vit/workspace/ptycho_vit_polaris_%j.err
 #PBS -N ptycho_vit_polaris
 
 # =============================================================================
@@ -16,13 +14,17 @@
 # =============================================================================
 
 # --- Modules ---
-module use /soft/modulefiles
+if [[ -n "${MODULEFILES_DIR:-}" ]]; then
+    module use "$MODULEFILES_DIR"
+fi
 module load conda
 conda activate
 
 # --- Project location ---
-PROJECT_DIR=/eagle/SYNAPS-I/mingdu/ptycho-vit/
-cd "$PROJECT_DIR"
+# Submit from the repository root or set PROJECT_DIR and CONFIG_PATH via qsub -v.
+PROJECT_DIR="${PROJECT_DIR:-${PBS_O_WORKDIR:-$PWD}}"
+CONFIG_PATH="${CONFIG_PATH:-configs/polaris/config.yaml}"
+cd "$PROJECT_DIR" || exit 1
 
 # --- Fix for multiprocessing socket path issue ---
 export TMPDIR=/tmp
@@ -32,7 +34,10 @@ export PYTHONFAULTHANDLER=1
 export OMP_NUM_THREADS=8
 export OMP_PROC_BIND=spread
 unset OMP_PLACES
-export WANDB_API_KEY=$(cat /eagle/SYNAPS-I/mingdu/api_keys/wandb.txt)
+if [[ -n "${WANDB_API_KEY_FILE:-}" ]]; then
+    WANDB_API_KEY="$(cat -- "$WANDB_API_KEY_FILE")" || exit 1
+    export WANDB_API_KEY
+fi
 
 # --- NCCL settings for PyTorch distributed on NVIDIA GPUs ---
 export MPICH_GPU_SUPPORT_ENABLED=1
@@ -59,4 +64,4 @@ echo "=============================================="
 # --- Launch distributed training ---
 # MPI handles rank coordination; Python code uses MPI broadcast for MASTER_ADDR
 mpiexec -np ${NTOTRANKS} -ppn ${NRANKS_PER_NODE} --cpu-bind depth \
-    python -m ptycho_fm.train --config /eagle/SYNAPS-I/mingdu/ptycho-vit/workspace/models_for_FT/Fine_tune_360/config_res_ckpt.yaml
+    python -m ptycho_fm.train --config "$CONFIG_PATH"

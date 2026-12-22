@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Fixed settings
-DATA_DIR="/mnt/localdisk/scratch/simulated_data_cleanedProbe_2"
+# Directory where the dataset is staged on each compute node.
+DATA_DIR="${DATA_DIR:?Set DATA_DIR to the staged dataset directory on each node}"
 
 # Optional: set to a file with one hostname per line to bypass mgmt query
-NODELIST_FILE=""
+NODELIST_FILE="${NODELIST_FILE:-}"
 
 if [[ -n "${NODELIST_FILE}" ]]; then
   if [[ ! -f "${NODELIST_FILE}" ]]; then
@@ -65,8 +65,18 @@ echo
 
 echo "Counting *.hdf5 under: ${DATA_DIR}"
 
-echo "${HOSTS}" | xargs -n 1 -P 8 -I '{}' bash -c '
+export DATA_DIR
+printf '%s\n' "${HOSTS}" | xargs -P 8 -I '{}' bash -c '
   host="$1"
-  count=$(ssh "${host}" "bash -lc \"if [[ -d \"'"${DATA_DIR}"'\" ]]; then find \"'"${DATA_DIR}"'\" -maxdepth 1 -type f -name '*.hdf5' | wc -l; else echo 0; fi\"")
+  printf -v data_arg "%q" "$DATA_DIR"
+  count=$(ssh "$host" "bash -s -- $data_arg" <<'"'"'EOF'"'"'
+set -euo pipefail
+if [[ -d "$1" ]]; then
+  find "$1" -maxdepth 1 -type f -name "*.hdf5" | wc -l
+else
+  echo 0
+fi
+EOF
+  ) || exit 1
   echo "${host}: ${count}"
 ' _ '{}'

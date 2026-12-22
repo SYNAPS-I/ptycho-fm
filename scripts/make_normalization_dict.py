@@ -1,7 +1,7 @@
 """Create normalization dict from paired *_dp/_para HDF5 files.
 
 To run with multiple processes, use torchrun, e.g.:
-  torchrun --nproc_per_node=4 scripts/make_normalization_dict.py /path/to/data_root
+  torchrun --nproc_per_node=4 scripts/make_normalization_dict.py data/train
 """
 
 import argparse

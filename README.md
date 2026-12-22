@@ -1,6 +1,6 @@
 # ptycho-fm
 
-Physics-informed Vision Transformer with CNN Decoders for Ptychography Reconstruction
+Physics-aware Vision Transformer with CNN Decoders for Ptychography Reconstruction
 
 ## Overview
 
@@ -9,7 +9,7 @@ This project implements **PtychoFM**, a Vision Transformer encoder with CNN deco
 ## Key Features
 
 - **Encoder options**: Custom or pretrained Vision Transformer with CNN decoders
-- **Physics-informed**: Enforces ptychographic forward model during training
+- **Physics-aware** — Uses the ptychographic forward model for training in diffraction space
 - **Distributed training**: PyTorch DDP (DistributedDataParallel) for multi-GPU training
 - **Flexible configuration**: YAML-based config with unified decoder specification
 - **Multi-dataset support**: Automatic discovery and loading of HDF5 file pairs
@@ -85,21 +85,66 @@ for this API. Environments installing PtychoFM must include `pydantic>=2.0,<3`.
 
 ## Installation
 
+Clone the repository to access the standalone scripts, cluster launchers, and
+notebooks.
+
+### Set up with uv
+
+Install Git and uv for your operating system.
+[Git installation guide](https://git-scm.com/install/) ·
+[uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)
+
+Open a terminal and run `uv --version` to check that uv is available. For a
+fresh checkout, run these commands from the folder where you want to keep the
+project. If you already cloned the repository, open a terminal in that checkout.
+
+```bash
+git clone https://github.com/SYNAPS-I/ptycho-fm.git
+cd ptycho-fm
+```
+
+From the repository root, create the project environment with Python 3.11.
+
+```bash
+uv sync --python 3.11
+```
+
+uv installs PtychoFM and its dependencies in `.venv`, an isolated Python
+environment inside the checkout. It uses the dependency versions in `uv.lock`
+and refreshes the file when needed. [uv guide to locking and syncing](https://docs.astral.sh/uv/concepts/projects/sync/)
+
+Prefix the command-line examples in this README with `uv run` to use that
+environment. These commands check the Python version and open the training
+command's help.
+
+```bash
+uv run python --version
+uv run ptycho-fm-train --help
+```
+
+To open the notebooks, launch JupyterLab with the optional plotting packages.
+
+```bash
+uv run --extra viz jupyter lab
+```
+
+### Install with pip
+
+From the repository root, run this command in your Python environment.
+
 ```bash
 pip install -e .
 ```
 
-After install, the package is importable as `ptycho_fm`, and two console scripts are on PATH:
+The project environment provides two console commands.
 
-- `ptycho-fm-train --config "$PWD/config.yaml"` — training entry point (equivalent to `python -m ptycho_fm.train`)
+- `ptycho-fm-train --config config.yaml` — training entry point (equivalent to `python -m ptycho_fm.train`)
 - `ptycho-fm-infer` — inference entry point (equivalent to `python -m ptycho_fm.inference`)
 
 The distribution is named `ptycho-fm`; the Python import name is `ptycho_fm`.
 Existing code should update imports from `ptycho_vit` to `ptycho_fm` and use
 the new command names above. Import the model as
 `from ptycho_fm.model.model import PtychoFM` (formerly `PtychoViT`).
-Developers can access `scripts/` and `visualization.ipynb` from their repository
-checkout; these files are not included in the installed wheel.
 
 The class rename preserves the architecture and parameter names. Existing
 state-dict weights from the same architecture can be loaded for inference or
@@ -112,7 +157,9 @@ conversion to a state dict in an environment containing the original class.
 
 ## Data Format
 
-The dataset expects paired HDF5 files in Ptychodus format:
+The dataset expects paired HDF5 files in Ptychodus format.
+[Ptychodus repository at the Advanced Photon Source](https://github.com/AdvancedPhotonSource/ptychodus)
+
 - `*_dp.hdf5`: Contains diffraction patterns under key `'dp'` with shape `[N, H, W]`
 - `*_para.hdf5`: Contains reconstruction parameters
 
@@ -141,10 +188,10 @@ Training also accepts optional path overrides:
 
 ```bash
 ptycho-fm-train --config config.yaml \
-  --data-path /path/to/training-data \
-  --test-path /path/to/test-data/scan_dp.hdf5 \
-  --finetune-from-model /path/to/model.pth \
-  --model-save-path /path/to/models
+  --data-path data/train \
+  --test-path data/test/scan_dp.hdf5 \
+  --finetune-from-model checkpoints/pretrained/best_model.pth \
+  --model-save-path models
 ```
 
 The same options work with `python -m ptycho_fm.train` and
@@ -201,16 +248,11 @@ model:
 
 ```yaml
 data:
-  # Option 1: List specific files
-  datafiles:
-    - '/path/to/object1_dp.hdf5'
-    - '/path/to/object2_dp.hdf5'
-
-  # Option 2: Auto-discover all paired files in directory
-  # data_path: '/path/to/data/'
+  data_path: data/train
+  packed: false  # Auto-discover paired files
 
   scale: 10000.0
-  normalization_dict_path: '/path/to/norm_factors.pkl'  # Optional
+  normalization_dict_path: null  # Optional, e.g. data/train/normalization.pkl
   apply_noise: true        # Add synthetic noise to training and validation data
   test_apply_noise: false  # Add synthetic noise to test/inference data independently
   split_unit: object  # object (default) or pattern
@@ -302,23 +344,60 @@ predicted_diffraction = |Psi|²
 Run from the repository root to use its `config.yaml`:
 
 ```bash
-ptycho-fm-train --config "$PWD/config.yaml"
+ptycho-fm-train --config config.yaml
 # equivalent:
-python -m ptycho_fm.train --config "$PWD/config.yaml"
+python -m ptycho_fm.train --config config.yaml
 ```
 
 ### Multi-GPU Training with DDP
 
 ```bash
-torchrun --nnodes 1 --nproc-per-node 2 -m ptycho_fm.train --config "$PWD/config.yaml"
+torchrun --nnodes 1 --nproc-per-node 2 -m ptycho_fm.train --config config.yaml
 ```
 
 ### Inference
 
 ```bash
-ptycho-fm-infer
-# equivalent:
-python -m ptycho_fm.inference
+ptycho-fm-infer --config config.yaml \
+  --test-path data/test/scan_dp.hdf5 \
+  --checkpoint checkpoints/best_model.pth \
+  --output-dir results/inference
+```
+
+Inference saves per-pattern arrays named for the input scan. Use
+`--normalization-file` to supply a separate normalization map. If the config
+specifies a saved run under `paths.model_save_path` and `trainer.run_name`,
+inference can load that run's `best_model.pth` when `--checkpoint` is omitted.
+In that case, the default output directory includes the run name.
+The same options work with `python -m ptycho_fm.inference`.
+
+## Iterative Phase Retrieval
+
+The reconstruction scripts use Pty-Chi, the PyTorch-based ptychography package
+developed by Du et al.
+[Advanced Photon Source GitHub repository](https://github.com/AdvancedPhotonSource/pty-chi) ·
+[Du et al., *Pty-Chi: A PyTorch-based modern ptychographic data analysis package* (2025)](https://arxiv.org/abs/2510.20929)
+
+`ptychi_recon.py` reconstructs the complex object and probe from diffraction
+frames, an initial probe, and scan positions. It supports LSQML, ePIE, rPIE,
+difference map (DM), and RAAR. It saves diffraction patterns and reconstruction
+snapshots as HDF5 files and writes a loss history as CSV.
+
+Copy the [example YAML config](scripts/iterative_reconstruction/recon_config.yaml)
+to `recon_config.yaml` in the repository root and edit it for your data.
+
+- In `mode: range`, set `data_root`, `scan_start`, and `scan_end`. Supply
+  `probe_template` and `positions_template` to find the inputs for each scan.
+- In `mode: watch`, replace the range options with the commented watch options.
+  Set `watch_dir` to monitor for new HDF5 files and supply `probe_path` and
+  `positions_path` for the shared inputs.
+
+In either mode, set `engine`, the detector `crop`, the object `pixel_size` in
+meters, and `output_dir`. Preview the jobs from the repository root, then rerun
+without `--dry-run` to start reconstruction.
+
+```bash
+uv run python scripts/iterative_reconstruction/recon_dispatch.py --config recon_config.yaml --dry-run
 ```
 
 ## Data Loading
@@ -469,9 +548,3 @@ pytest tests/
 ## License
 
 This project is under development at the Advanced Photon Source, Argonne National Laboratory.
-
-## Acknowledgments
-
-This implementation adapts code from:
-- Ming Du's [pty-chi](https://github.com/AdvancedPhotonSource/pty-chi) for patch extraction via Fourier shift
-- Ming Du's [ptycho_simulation_factory](https://github.com/mdw771/ptycho_simulation_factory) for probe position generation

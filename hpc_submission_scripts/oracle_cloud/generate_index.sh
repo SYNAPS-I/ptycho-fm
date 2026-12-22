@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-WORKDIR="/fss/projects/synaps-i/mingdu/ptycho-vit"
-REMOTE_WORKDIR="/fss/projects/synaps-i/mingdu/ptycho_data_conversion"
-NODELIST_FILE=""
+WORKDIR="${WORKDIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+REMOTE_WORKDIR="${REMOTE_WORKDIR:-$WORKDIR}"
+INDEX_SCRIPT="${INDEX_SCRIPT:-$REMOTE_WORKDIR/scripts/create_index.py}"
+DATA_DIR="${DATA_DIR:?Set DATA_DIR to the staged dataset directory on each node}"
+NODELIST_FILE="${NODELIST_FILE:-}"
 # Logging
-LOG_DIR="${WORKDIR}/workspace/logs"
+LOG_DIR="${LOG_DIR:-$WORKDIR/workspace/logs}"
 TMUX_SESSION_BASE="ptycho_index"
 # Set to a positive integer to use only the first N nodes (0 = all nodes)
 NUM_NODES=0
@@ -80,16 +82,13 @@ for host in "${HOST_ARR[@]}"; do
   log_file="${LOG_DIR}/create_index_${host}.log"
   echo "  running on ${host}"
   session_name="${TMUX_SESSION_BASE}_${host}"
+  printf -v job_command 'cd %q && source %q && python %q --data_root %q --output_path %q > %q 2>&1' \
+    "$REMOTE_WORKDIR" "$REMOTE_WORKDIR/.venv/bin/activate" "$INDEX_SCRIPT" \
+    "$DATA_DIR" "${DATA_DIR%/}/index.csv" "$log_file"
+  printf -v tmux_command 'bash -lc %q' "$job_command"
   if ! ssh "${host}" "bash -s" <<EOF
 set -euo pipefail
-tmux new-session -d -s "${session_name}" "bash -lc '
-  cd \"${REMOTE_WORKDIR}\"
-  source \"${REMOTE_WORKDIR}/.venv/bin/activate\"
-  python create_index.py \
-    --data_root /mnt/localdisk/scratch/simulated_data_cleanedProbe_2/ \
-    --output_path /mnt/localdisk/scratch/simulated_data_cleanedProbe_2/index.csv \
-    > \"${log_file}\" 2>&1
-'"
+tmux new-session -d -s "${session_name}" $(printf '%q' "$tmux_command")
 EOF
   then
     echo "  ERROR: failed on ${host} (see ${log_file})"

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Fixed paths and settings (no CLI args by design)
-WORKDIR="/fss/projects/synaps-i/mingdu/ptycho-vit"
-CONFIG="/fss/projects/synaps-i/mingdu/ptycho-vit/workspace/300m_from_scratch/config.yaml"
-PYTHON_BIN="${WORKDIR}/.venv/bin/python"
+# The checkout and configuration must be accessible from each compute node.
+WORKDIR="${WORKDIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+CONFIG="${CONFIG:-config.yaml}"
+PYTHON_BIN="${PYTHON_BIN:-$WORKDIR/.venv/bin/python}"
+WANDB_API_KEY_FILE="${WANDB_API_KEY_FILE:-}"
 
 # Distributed settings
 NPROC_PER_NODE=8
@@ -13,18 +14,17 @@ MASTER_PORT=29500
 NUM_NODES=0
 
 # Logging
-LOG_DIR="/fss/projects/synaps-i/mingdu/ptycho-vit/workspace/logs"
+LOG_DIR="${LOG_DIR:-$WORKDIR/workspace/logs}"
 TMUX_SESSION_BASE="ptycho_train"
 # Optional: set to a file with one hostname per line to bypass mgmt query
-NODELIST_FILE=""
-# NODELIST_FILE="${WORKDIR}/workspace/node_list.txt"
+NODELIST_FILE="${NODELIST_FILE:-}"
 
 if [[ ! -d "${WORKDIR}" ]]; then
   echo "ERROR: WORKDIR not found: ${WORKDIR}"
   exit 1
 fi
 
-if [[ ! -f "${CONFIG}" ]]; then
+if ! (cd "$WORKDIR" && [[ -f "$CONFIG" ]]); then
   echo "ERROR: CONFIG not found: ${CONFIG}"
   exit 1
 fi
@@ -121,41 +121,32 @@ launch_on_node() {
 
   local session_name="${TMUX_SESSION_BASE}_${host}"
 
+  local training_command tmux_command key_setup=""
   if [[ "${NNODES}" -eq 1 ]]; then
-    ssh "${host}" "bash -s" <<EOF &
-set -euo pipefail
-cd "${WORKDIR}"
-mkdir -p "${LOG_DIR}"
-export WANDB_API_KEY=$(cat /home/mingdu/Documents/api_keys/wandb.txt)
-tmux new-session -d -s "${session_name}" "bash -lc 'source \"${WORKDIR}/.venv/bin/activate\"; ${PYTHON_BIN} -m ptycho_fm.train --config \"${CONFIG}\" > \"${log_file}\" 2>&1'"
-tmux has-session -t "${session_name}"
-EOF
-    return 0
+    printf -v training_command '%q -m ptycho_fm.train --config %q' "$PYTHON_BIN" "$CONFIG"
+  else
+    printf -v training_command 'torchrun --nnodes %q --nproc_per_node %q --node_rank %q --master_addr %q --master_port %q -m ptycho_fm.train --config %q' \
+      "$NNODES" "$NPROC_PER_NODE" "$rank" "$MASTER_ADDR" "$MASTER_PORT" "$CONFIG"
   fi
+  if [[ -n "$WANDB_API_KEY_FILE" ]]; then
+    printf -v key_setup 'WANDB_API_KEY=$(cat -- %q) && export WANDB_API_KEY && ' "$WANDB_API_KEY_FILE"
+  fi
+  printf -v tmux_command 'bash -lc %q' "source $(printf '%q' "$WORKDIR/.venv/bin/activate") && $key_setup$training_command > $(printf '%q' "$log_file") 2>&1"
 
   ssh "${host}" "bash -s" <<EOF &
 set -euo pipefail
-cd "${WORKDIR}"
-mkdir -p "${LOG_DIR}"
-export WANDB_API_KEY=$(cat /home/mingdu/Documents/api_keys/wandb.txt)
-# Optional: avoid accidental NCCL over ethernet/docker/loopback
-export NCCL_SOCKET_IFNAME=^lo,docker0,eth0,eth1
-export NCCL_DEBUG=INFO
-
-# NCCL / NVLS isolation + better errors
-export NCCL_NVLS_ENABLE=0
-export NCCL_DEBUG=INFO
-export NCCL_DEBUG_SUBSYS=INIT,ENV
-export TORCH_NCCL_ASYNC_ERROR_HANDLING=1
-export TORCH_NCCL_BLOCKING_WAIT=1
-export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:False
-tmux new-session -d -s "${session_name}" "bash -lc 'source \"${WORKDIR}/.venv/bin/activate\"; torchrun \
-  --nnodes ${NNODES} \
-  --nproc_per_node ${NPROC_PER_NODE} \
-  --node_rank ${rank} \
-  --master_addr ${MASTER_ADDR} \
-  --master_port ${MASTER_PORT} \
-  -m ptycho_fm.train --config \"${CONFIG}\" > \"${log_file}\" 2>&1'"
+cd $(printf '%q' "$WORKDIR")
+mkdir -p $(printf '%q' "$LOG_DIR")
+if [[ "${NNODES}" -gt 1 ]]; then
+  export NCCL_SOCKET_IFNAME=^lo,docker0,eth0,eth1
+  export NCCL_NVLS_ENABLE=0
+  export NCCL_DEBUG=INFO
+  export NCCL_DEBUG_SUBSYS=INIT,ENV
+  export TORCH_NCCL_ASYNC_ERROR_HANDLING=1
+  export TORCH_NCCL_BLOCKING_WAIT=1
+  export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:False
+fi
+tmux new-session -d -s "${session_name}" $(printf '%q' "$tmux_command")
 tmux has-session -t "${session_name}"
 EOF
 }
