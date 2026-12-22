@@ -11,23 +11,28 @@ from torch.utils.data import DataLoader, Dataset
 
 from ptycho_fm.data import PtychographyDataset
 from ptycho_fm.model.model import (
+    PtychoFM,
     PtychoFMCoupledAmpPh,
     PtychoFMInference,
     PtychoFMReIm,
 )
+from ptycho_fm.utils.checkpoint import convert_decoder_output_to_linear
 from ptycho_fm.utils.config import (
     load_config,  # noqa: F401 - public re-export for inference scripts
 )
 
 
-def resolve_inference_model(config: dict) -> tuple[torch.nn.Module, int]:
-    """Construct the object-patch model selected by the training configuration."""
+def resolve_inference_model(
+    config: dict, *, predict_diffraction: bool = False
+) -> tuple[torch.nn.Module, int]:
+    """Construct the configured model, with diffraction synthesis if required."""
     model_config = config["model"]
     image_size = model_config["encoder"]["img_size"]
     coupled_decoder_mode = model_config.get("coupled_decoder_mode")
 
     if coupled_decoder_mode is None:
-        model = PtychoFMInference(config=model_config)
+        model_class = PtychoFM if predict_diffraction else PtychoFMInference
+        model = model_class(config=model_config)
     elif coupled_decoder_mode == "real_imag":
         model = PtychoFMReIm(config=model_config)
     elif coupled_decoder_mode == "amp_phase":
@@ -43,9 +48,10 @@ def resolve_inference_model(config: dict) -> tuple[torch.nn.Module, int]:
 def load_checkpoint(
     model: torch.nn.Module, checkpoint_path: str | Path, device: torch.device
 ) -> None:
-    """Load a model state dictionary using the requested device for deserialization."""
+    """Load either decoder weight format while checking the full state dictionary."""
     state = torch.load(checkpoint_path, map_location=device, weights_only=True)
-    model.load_state_dict(state)
+    convert_decoder_output_to_linear(state)
+    model.load_state_dict(state, strict=True)
 
 
 def make_inference_dataloader(dataset: Dataset, batch_size: int) -> DataLoader:

@@ -301,12 +301,12 @@ def build_reconstruction_wrapper(
             amp_scale_t = (
                 self._amp_scale
                 if self._amp_scale is not None
-                else torch.exp(self.base.log_scale_amp)
+                else torch.exp(self.base.amp_scale)
             )
             ph_scale_t = (
                 self._ph_scale
                 if self._ph_scale is not None
-                else torch.exp(self.base.log_scale_ph)
+                else torch.exp(self.base.ph_scale)
             )
 
             amp = (constrained_amp * amp_scale_t) + self._amp_offset
@@ -327,6 +327,11 @@ def export_onnx(config: ExportConfig) -> None:
     import torch
 
     from ptycho_fm.model.model import PtychoFM
+    from ptycho_fm.utils.checkpoint import (
+        LEGACY_AMP_PHASE_KEYS,
+        convert_decoder_output_to_linear,
+        rename_keys,
+    )
 
     raw_cfg = load_yaml(config.config_path)
     model_cfg, export_overrides = resolve_model_config(raw_cfg, config.config_path)
@@ -340,15 +345,18 @@ def export_onnx(config: ExportConfig) -> None:
     model = PtychoFM(config=model_cfg)
     checkpoint_path = resolve_checkpoint_path(config.checkpoint_path)
     state_dict = load_state_dict(checkpoint_path)
+    has_legacy_scales = "log_scale_amp" in state_dict
+    convert_decoder_output_to_linear(state_dict)
+    rename_keys(state_dict, LEGACY_AMP_PHASE_KEYS)
+
+    # Older models kept this offset in the config instead of the state dictionary.
+    if has_legacy_scales and "amp_offset" not in state_dict:
+        amp_offset = export_overrides["amp_offset"]
+        state_dict["amp_offset"] = model.amp_offset.new_tensor(
+            0.975 if amp_offset is None else amp_offset
+        )
+
     state_dict, extras = sanitize_state_dict_for_model(model, state_dict)
-
-    if export_overrides.get("amp_offset") is None:
-        for key in ("offset_amp", "amp_offset"):
-            offset = optional_float(extras.get(key))
-            if offset is not None:
-                export_overrides["amp_offset"] = offset
-                break
-
     if extras:
         preview = ", ".join(list(extras.keys())[:10])
         suffix = ", ..." if len(extras) > 10 else ""

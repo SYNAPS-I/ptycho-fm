@@ -3,6 +3,12 @@ import math
 
 import torch
 
+from ptycho_fm.utils.checkpoint import (
+    LEGACY_AMP_PHASE_KEYS,
+    convert_decoder_output_to_linear,
+    rename_keys,
+)
+
 
 def get_state_dict(checkpoint):
     if not isinstance(checkpoint, dict):
@@ -14,45 +20,6 @@ def get_state_dict(checkpoint):
             return value, key
 
     return checkpoint, None
-
-
-def rename_keys(state_dict, key_map):
-    renamed = []
-    for old_key, new_key in key_map.items():
-        if old_key in state_dict and new_key not in state_dict:
-            state_dict[new_key] = state_dict.pop(old_key)
-            renamed.append((old_key, new_key))
-    return renamed
-
-
-def convert_decoder_output_to_linear(state_dict):
-    """Convert standard decoder pointwise convolution weights in place.
-
-    Conv2d [out, in, 1, 1] weights become
-    Linear [out, in] weights. Biases and already-linear weights are unchanged.
-    Common wrapper prefixes (such as module.) are preserved. This conversion
-    targets the separate amplitude/phase decoders, not the coupled decoder.
-    """
-    converted = []
-    for key, weight in state_dict.items():
-        if not any(
-            key == name or key.endswith("." + name)
-            for name in ("amp_decoder.output.weight", "ph_decoder.output.weight")
-        ):
-            continue
-        if not isinstance(weight, torch.Tensor):
-            raise TypeError(f"Expected a tensor for {key}, got {type(weight).__name__}")
-        if weight.ndim == 2:
-            continue
-        if weight.ndim != 4 or any(size != 1 for size in weight.shape[2:]):
-            raise ValueError(
-                f"Cannot convert {key} with shape {tuple(weight.shape)} to Linear: "
-                "expected a pointwise Conv2d weight with singleton kernel dimensions."
-            )
-        old_shape = tuple(weight.shape)
-        state_dict[key] = weight.reshape(weight.shape[0], weight.shape[1])
-        converted.append((key, old_shape, tuple(state_dict[key].shape)))
-    return converted
 
 
 def add_missing_current_keys(state_dict, amp_scale, ph_scale, amp_offset):
@@ -130,16 +97,10 @@ def main():
             f"Expected checkpoint to contain a state_dict mapping, got {type(state_dict).__name__}."
         )
 
-    current_to_legacy = {
-        "amp_scale": "log_scale_amp",
-        "ph_scale": "log_scale_ph",
-        "amp_offset": "offset_amp",
-    }
-
     if args.direction == "legacy-to-current":
-        key_map = {value: key for key, value in current_to_legacy.items()}
+        key_map = LEGACY_AMP_PHASE_KEYS
     else:
-        key_map = current_to_legacy
+        key_map = {value: key for key, value in LEGACY_AMP_PHASE_KEYS.items()}
 
     renamed = rename_keys(state_dict, key_map)
     converted = []
