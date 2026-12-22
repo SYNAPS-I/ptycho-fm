@@ -76,10 +76,10 @@ def find_raw_h5_files(input_dir: Path) -> list[FilePair]:
         path
         for pattern in ("*.h5", "*.hdf5")
         for path in input_dir.glob(pattern)
-        if not path.stem.endswith(("_dp", "_para"))
+        if path.is_file() and not path.stem.endswith("_para")
     )
     if not files:
-        raise FileNotFoundError(f"No raw .h5 files found in {input_dir}")
+        raise FileNotFoundError(f"No diffraction HDF5 files found in {input_dir}")
     return [
         FilePair(object_name=path.stem, dp_path=path.resolve(), para_path=None)
         for path in files
@@ -411,7 +411,7 @@ def parse_args() -> argparse.Namespace:
         )
     )
     parser.add_argument(
-        "input_path", help="Directory containing paired *_dp.hdf5 and *_para.hdf5 files"
+        "input_path", help="Directory containing diffraction HDF5 files"
     )
     parser.add_argument("--config", help="Path to config YAML file")
     parser.add_argument("--output-dir", help="Base directory for saving results")
@@ -423,11 +423,12 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument(
-        "--data-format", choices=["ptychodus", "raw-h5"], default="ptychodus"
+        "--data-format", choices=["ptychodus", "raw-h5"], default="raw-h5"
     )
-    parser.add_argument("--raw-dataset", default="/entry/data/data")
+    parser.add_argument("--raw-dataset", default="dp")
     parser.add_argument(
-        "--raw-crop", type=int, nargs=4, metavar=("XMIN", "XMAX", "YMIN", "YMAX")
+        "--raw-crop", type=int, nargs=4, default=(0, 255, 0, 255),
+        metavar=("XMIN", "XMAX", "YMIN", "YMAX"),
     )
     parser.add_argument(
         "--normalization-file",
@@ -515,9 +516,6 @@ def parse_args() -> argparse.Namespace:
         and args.crop_size_range[1] < args.crop_size_range[0]
     ):
         parser.error("--crop-size-range END must be >= START")
-    if args.data_format == "raw-h5" and not args.plan_only and args.raw_crop is None:
-        parser.error("--raw-crop is required when --data-format raw-h5")
-
     try:
         local_ranks(args.node_rank, args.num_nodes, args.gpus)
     except ValueError as error:

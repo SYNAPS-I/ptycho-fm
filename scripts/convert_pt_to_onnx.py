@@ -301,12 +301,12 @@ def build_reconstruction_wrapper(
             amp_scale_t = (
                 self._amp_scale
                 if self._amp_scale is not None
-                else torch.exp(self.base.log_scale_amp)
+                else torch.exp(self.base.amp_scale)
             )
             ph_scale_t = (
                 self._ph_scale
                 if self._ph_scale is not None
-                else torch.exp(self.base.log_scale_ph)
+                else torch.exp(self.base.ph_scale)
             )
 
             amp = (constrained_amp * amp_scale_t) + self._amp_offset
@@ -327,6 +327,7 @@ def export_onnx(config: ExportConfig) -> None:
     import torch
 
     from ptycho_fm.model.model import PtychoFM
+    from ptycho_fm.utils.inference import load_inference_state_dict
 
     raw_cfg = load_yaml(config.config_path)
     model_cfg, export_overrides = resolve_model_config(raw_cfg, config.config_path)
@@ -357,7 +358,7 @@ def export_onnx(config: ExportConfig) -> None:
             f"in PtychoFM: {preview}{suffix}"
         )
 
-    model.load_state_dict(state_dict, strict=True)
+    load_inference_state_dict(model, state_dict)
     model.eval()
 
     wrapper = build_reconstruction_wrapper(

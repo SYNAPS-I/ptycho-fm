@@ -59,7 +59,7 @@ def test_plan_transfers_to_another_node_and_detects_changed_files(tmp_path):
     second = tmp_path / "second"
     first.mkdir()
     second.mkdir()
-    for name in ("a.h5", "b.h5", "c.h5"):
+    for name in ("a.h5", "b_dp.hdf5", "b_para.hdf5", "c.h5"):
         (first / name).write_bytes(b"data")
         (second / name).write_bytes(b"data")
     files = dispatch.find_raw_h5_files(first)
@@ -70,7 +70,7 @@ def test_plan_transfers_to_another_node_and_detects_changed_files(tmp_path):
     assert fingerprint == loaded_fingerprint
     assert [[p.dp_path.name for p in s] for s in loaded] == [
         ["a.h5"],
-        ["b.h5"],
+        ["b_dp.hdf5"],
         ["c.h5"],
         [],
     ]

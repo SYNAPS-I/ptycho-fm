@@ -49,10 +49,15 @@ def config():
     }
 
 
-def test_inference_checkpoint_round_trip(config, tmp_path):
+@pytest.mark.parametrize("pointwise_conv", [False, True], ids=["linear", "conv1x1"])
+def test_inference_checkpoint_round_trip(config, tmp_path, pointwise_conv):
     trained_model = PtychoFM(config=config["model"]).eval()
     checkpoint = tmp_path / "model.pth"
-    torch.save(trained_model.state_dict(), checkpoint)
+    state = trained_model.state_dict()
+    if pointwise_conv:
+        for key in ("amp_decoder.output.weight", "ph_decoder.output.weight"):
+            state[key] = state[key][..., None, None]
+    torch.save(state, checkpoint)
 
     model, img_size = resolve_model_and_size(config)
     load_checkpoint(model, checkpoint, torch.device("cpu"))

@@ -9,6 +9,7 @@ from torch.utils.data import DataLoader
 from ptycho_fm.data import PtychographyDataset
 from ptycho_fm.model.model import PtychoFM
 from ptycho_fm.utils.config import load_config, run_directory
+from ptycho_fm.utils.inference import load_checkpoint
 
 
 def main() -> None:
@@ -83,7 +84,7 @@ def main() -> None:
         torch.cuda.empty_cache()
         print(f'GPU memory before loading model: {torch.cuda.memory_allocated()/1024**3:.2f} GiB allocated, {torch.cuda.memory_reserved()/1024**3:.2f} GiB reserved')
 
-    model.load_state_dict(torch.load(checkpoint.expanduser(), map_location=DEVICE, weights_only=True))
+    load_checkpoint(model, checkpoint.expanduser(), DEVICE)
     print('Model loaded successfully')
 
     if torch.cuda.is_available():

@@ -45,6 +45,23 @@ def load_checkpoint(
 ) -> None:
     """Load a model state dictionary using the requested device for deserialization."""
     state = torch.load(checkpoint_path, map_location=device, weights_only=True)
+    load_inference_state_dict(model, state)
+
+
+def load_inference_state_dict(model: torch.nn.Module, state: dict[str, torch.Tensor]) -> None:
+    """Load weights strictly, adapting legacy pointwise decoder projections in memory."""
+    # Older checkpoints stored the pointwise decoder projections as 1×1 convolutions.
+    for decoder_name in ("amp_decoder", "ph_decoder"):
+        decoder = getattr(model, decoder_name, None)
+        projection = getattr(decoder, "output", None)
+        key = f"{decoder_name}.output.weight"
+        weight = state.get(key)
+        if (
+            isinstance(projection, torch.nn.Linear)
+            and isinstance(weight, torch.Tensor)
+            and weight.shape == (*projection.weight.shape, 1, 1)
+        ):
+            state[key] = weight[..., 0, 0]
     model.load_state_dict(state)
 
 
@@ -233,16 +250,17 @@ def _as_float32_numpy(image: torch.Tensor | np.ndarray) -> np.ndarray:
 
 def save_stitched_outputs(
     output_dir: str | Path,
-    object_name: str,
+    object_name: str | None,
     pred_amp_object: torch.Tensor | np.ndarray,
     pred_ph_object: torch.Tensor | np.ndarray,
     object_crop: int = 0,
 ) -> tuple[Path, Path]:
-    """Save stitched objects using the canonical lazy-inference filenames."""
+    """Save stitched objects, optionally including the object name in the filenames."""
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    amp_path = output_dir / f"pred_amp_object_{object_name}.npy"
-    ph_path = output_dir / f"pred_ph_object_{object_name}.npy"
+    suffix = "" if object_name is None else f"_object_{object_name}"
+    amp_path = output_dir / f"pred_amp{suffix}.npy"
+    ph_path = output_dir / f"pred_ph{suffix}.npy"
     amplitude = _as_float32_numpy(crop_object(pred_amp_object, object_crop))
     phase = _as_float32_numpy(crop_object(pred_ph_object, object_crop))
     np.save(amp_path, amplitude)

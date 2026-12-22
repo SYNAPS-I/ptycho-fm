@@ -218,9 +218,10 @@ class GridAccumulator:
     ):
         validate_grid_geometry(ny, nx, step_size, scan_pattern)
         patch_height, patch_width = patch_shape
+        # Match the trailing zero border in the saved fly-scan predictions.
         object_shape = (
-            (ny - 1) * step_size + patch_height,
-            (nx - 1) * step_size + patch_width,
+            (ny - 1) * step_size + patch_height + 1,
+            (nx - 1) * step_size + patch_width + 1,
         )
         self.ny = ny
         self.nx = nx
@@ -431,11 +432,12 @@ def discover_input_files(
                 paired_files = []
         else:
             paired_files = []
+        excluded_suffixes = ("_dp", "_para") if data_format == "auto" else ("_para",)
         raw_files = sorted(
             path
             for pattern in ("*.h5", "*.hdf5")
             for path in input_path.rglob(pattern)
-            if not path.stem.endswith(("_dp", "_para"))
+            if path.is_file() and not path.stem.endswith(excluded_suffixes)
         )
         if data_format == "auto":
             if paired_files and raw_files:
@@ -483,7 +485,10 @@ def create_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--num-files", type=int, default=None)
-    parser.add_argument("--crop-size", type=int, default=104)
+    parser.add_argument(
+        "--crop-size", type=int, default=104,
+        help="Pixels to crop from each patch edge (default: %(default)s)",
+    )
     parser.add_argument(
         "--crop-size-range",
         type=int,
@@ -492,11 +497,15 @@ def create_parser() -> argparse.ArgumentParser:
         help="Inclusive patch-crop range, overriding --crop-size",
     )
     parser.add_argument("--crop-size-step", type=int, default=1)
-    parser.add_argument("--step-size", type=int, default=14)
+    parser.add_argument(
+        "--step-size", type=int, default=14,
+        help="Scan grid spacing in pixels (default: %(default)s)",
+    )
     parser.add_argument("--ny", type=int, default=201)
     parser.add_argument("--nx", type=int, default=200)
     parser.add_argument(
-        "--scan-pattern", choices=("raster", "zigzag"), default="zigzag"
+        "--scan-pattern", choices=("raster", "zigzag"), default="zigzag",
+        help="Scan grid traversal (default: %(default)s)",
     )
     parser.add_argument(
         "--flip-patch-y",
@@ -507,21 +516,27 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--data-format",
         choices=("auto", "ptychodus", "raw-h5"),
-        default="auto",
+        default="raw-h5",
+        help="How to read the diffraction frames (default: %(default)s)",
     )
-    parser.add_argument("--raw-dataset", default="/entry/data/data")
+    parser.add_argument(
+        "--raw-dataset", default="dp",
+        help="Dataset containing diffraction frames (default: %(default)s)",
+    )
     parser.add_argument(
         "--raw-crop",
         type=int,
         nargs=4,
+        default=(0, 255, 0, 255),
         metavar=("XMIN", "XMAX", "YMIN", "YMAX"),
+        help="Inclusive detector bounds (default: 0 255 0 255)",
     )
     parser.add_argument("--bin", type=int, default=1, dest="binning")
     parser.add_argument(
         "--apply-noise",
         action=argparse.BooleanOptionalAction,
-        default=None,
-        help="Override data.test_apply_noise for paired input; raw input defaults off",
+        default=False,
+        help="Apply Poisson noise to the diffraction frames (default: off)",
     )
     parser.add_argument("--device", default=None)
     return parser
@@ -542,14 +557,13 @@ def main() -> None:
     except (FileNotFoundError, ValueError) as error:
         parser.error(str(error))
 
-    if args.normalization_value is not None and not Path(args.input_path).is_file():
+    single_file = Path(args.input_path).is_file()
+    if args.normalization_value is not None and not single_file:
         parser.error("--normalization-value is only valid for single-file inference")
     if args.binning < 1:
         parser.error("--bin must be >= 1")
     if data_format == "ptychodus" and args.binning != 1:
         parser.error("--bin is only valid for raw HDF5 input")
-    if data_format == "raw-h5" and args.raw_crop is None:
-        parser.error("--raw-crop is required for raw HDF5 input")
 
     config = load_config(args.config).model_dump(exclude_unset=True)
     model, image_size = resolve_inference_model(config)
@@ -576,8 +590,11 @@ def main() -> None:
     ]
     if len(object_names) != len(set(object_names)):
         parser.error("input files contain duplicate object names")
+    if not single_file and any(name in {"", ".", ".."} for name in object_names):
+        parser.error("input files must have object names suitable for output subdirectories")
 
     data_config = config.get("data", {})
+    output_root = Path(args.output_dir)
     for index, (data_path, object_name) in enumerate(
         zip(data_files, object_names, strict=True), start=1
     ):
@@ -615,7 +632,6 @@ def main() -> None:
                 apply_noise=args.apply_noise,
             )
         else:
-            apply_noise = False if args.apply_noise is None else args.apply_noise
             dataset = RawH5FlyscanDataset(
                 data_path,
                 args.raw_crop,
@@ -623,7 +639,7 @@ def main() -> None:
                 dataset_path=args.raw_dataset,
                 scale=data_config.get("scale", 10000.0),
                 binning=args.binning,
-                apply_noise=apply_noise,
+                apply_noise=args.apply_noise,
             )
             dataloader = make_inference_dataloader(dataset, batch_size)
 
@@ -645,14 +661,12 @@ def main() -> None:
                 device=device,
             )
             for crop, (amplitude, phase) in stitched.items():
-                output_dir = (
-                    Path(args.output_dir)
-                    if len(crop_sizes) == 1
-                    else Path(args.output_dir) / f"crop_{crop}"
-                )
-                amp_path, ph_path = save_stitched_outputs(
-                    output_dir, object_name, amplitude, phase
-                )
+                output_dir = output_root
+                if len(crop_sizes) > 1:
+                    output_dir /= f"crop_{crop}"
+                if not single_file:
+                    output_dir /= object_name
+                amp_path, ph_path = save_stitched_outputs(output_dir, None, amplitude, phase)
                 print(f"Saved {amp_path}")
                 print(f"Saved {ph_path}")
         finally:
