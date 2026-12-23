@@ -47,6 +47,48 @@ ptycho-fm/
 └── pyproject.toml                 # Package + dependencies
 ```
 
+## System requirements
+
+The review branch contains PtychoFM 0.1.0. Install Git and uv and use Python
+3.11 for the workflow below. The [package manifest](pyproject.toml) declares
+the dependency requirements. The [lockfile](uv.lock) records the exact
+versions, including indirect dependencies.
+
+### Software dependencies
+
+| Component | Versions locked for Python 3.11 |
+| --- | --- |
+| Model and reconstruction | PyTorch 2.6.0, timm 1.0.22, torchinfo 1.8.0, Pty-Chi 2.0.1.dev2+g19c86a616, ONNX 1.22.0 |
+| Data and numerical processing | NumPy 2.3.3, SciPy 1.16.3, pandas 2.3.3, scikit-image 0.25.2, h5py 3.15.0, hdf5plugin 7.1.0 |
+| Configuration and logging | Pydantic 2.12.2, PyYAML 6.0.3, tqdm 4.67.1, MLflow 3.16.1, wandb 0.22.2 |
+| Plotting and notebooks | Matplotlib 3.10.7, ipykernel 7.0.1, Jupyter 1.1.1, JupyterLab 4.4.10 |
+| Optional plotting extra (`viz`) | cmcrameri 1.9, seaborn 0.13.2 |
+| Optional MPI extra (`mpi`) | mpi4py 4.1.2 |
+
+uv installs Hatchling in an isolated build environment. The tested package
+was built with Hatchling 1.32.0.
+
+### Tested environments
+
+The Figure 2 notebook code and a one-frame S26 inference and stitching run
+with each of the four supplied checkpoints passed on Red Hat Enterprise Linux
+9.8 (x86-64), using Python 3.11.13 and PyTorch 2.6.0 (`2.6.0+cu124`, run on
+CPU). The environment used Git 2.52.0 and uv 0.8.13.
+
+S26 inference was also tested on the CPU of an Apple Silicon M1 Mac using
+the installation instructions below (Python 3.11 and PyTorch 2.6.0). The
+exact macOS release and Python patch version are unrecorded. MPS execution
+remains unverified. The locked Python 3.11 h5py wheel for Apple Silicon
+requires macOS 14 or later.
+
+### Hardware
+
+A CPU is sufficient to generate figures from the supplied predictions and
+run single-scan inference. A CUDA-capable NVIDIA GPU is required to run
+the included Pty-Chi iterative reconstruction script or the S26 multi-GPU
+launcher. Single-scan inference can also use a CUDA GPU or Apple Silicon
+with MPS.
+
 ## Installation
 
 Install [Git](https://git-scm.com/install/) and
@@ -62,20 +104,29 @@ uv sync --python 3.11 --extra viz
 This creates a local Python environment in `.venv` using the versions in
 `uv.lock`.
 
+Cloning the repository should take several seconds and installing the environment
+may take a few minutes (slowest package to install is PyTorch).
+
 ## Manuscript figures
 
-Place the supplied data and prediction files in the checkout, preserving their
-`data/` and `results/` paths. Launch JupyterLab from the repository root.
+Place the supplied data, checkpoints, and prediction files in the cloned directory, 
+preserving their `data/`, `models/`, and `results/` paths. Launch JupyterLab from 
+the repository root.
 
 ```bash
 uv run --extra viz jupyter lab
 ```
 
-Open the relevant notebook in [`notebooks/manuscript/`](notebooks/manuscript/)
-and run the cells in order. The README files supplied with the reconstruction
-data identify the inputs for each figure.
+In JupterLab open the notebook in [`notebooks/manuscript/fig2.ipynb`]
+(notebooks/manuscript/fig2.ipynb) and if prompted, select the Python 3 kernel.
+Choose Kernel -> Restart Kernel and Run All Cells. The notebook uses the supplied 
+predictions, so you can generate the plots without running model inference first.
+The README files supplied with the reconstruction data identify the inputs for each 
+figure. Currently, the raw and reconstructed data for Figures 2 and 4, as well as 
+their associated supplementary figures (resolution and scan rate comparison) is 
+provided.
 
-## S26 fly-scan inference
+## To run inference
 
 Place the supplied models under `models/`. From the repository root, run
 the Figure 2 scan with the 43M checkpoint. The resolution scan uses this same checkpoint.
@@ -90,7 +141,7 @@ uv run python scripts/s26/run_flyscan_inference.py \
 
 The script reads the full 256 × 256 frames from `dp` and uses the maximum
 diffraction intensity in the scan for normalization. It saves `pred_amp.npy`
-and `pred_ph.npy` in the output directory. If you run out of memory, try a smaller batch size by adding --batch-size 64. The default batch size is 256.
+and `pred_ph.npy` in the output directory. If you run out of memory, try a smaller batch size by adding --batch-size 64. The default batch size is 128.
 
 The default grid is 201 × 200 in zigzag order with a 14-pixel step. Noise is off by default.
 
@@ -113,6 +164,9 @@ Use `--device cpu` if MPS is unavailable or an operation is unsupported.
 
 If you have neither a CUDA-capable NVIDIA GPU nor an Apple Silicon Mac,
 add `--device cpu` to the S26 inference command.
+
+On Apple M1 CPU, inference for each scan takes ~45 minutes. The time is 
+significantly reduced on any GPU.
 
 ## Data Format
 
